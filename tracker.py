@@ -2,6 +2,8 @@ import os
 import cv2
 import mediapipe as mp
 from statistics import mean
+from screeninfo import get_monitors
+import tkinter as tk
 import numpy as np
 import time
 from datetime import datetime
@@ -125,8 +127,13 @@ class EyeTracker:
 
     def show_loader(self):
         """Функция для отображения экрана загрузки"""
-        width, height = 500, 100
+        primary_monitor = next(m for m in get_monitors() if m.is_primary)
+
+        width, height = self.screen_w, self.screen_h
         loader_img = np.zeros((height, width, 3), dtype=np.uint8)
+
+        x = (primary_monitor.width // 2) - (width // 2)
+        y = (primary_monitor.height // 2) - (height // 2)
         
         text = "loading, wait..."
         font = cv2.FONT_HERSHEY_SIMPLEX
@@ -135,6 +142,10 @@ class EyeTracker:
         text_y = (height - text_size[1]) // 2
         
         cv2.putText(loader_img, text, (text_x, text_y+20), font, 1, (255, 255, 255), 2, cv2.LINE_AA)
+
+        cv2.namedWindow('Eye tracker')        # Создаем именованное окно
+        cv2.moveWindow('Eye tracker', x, y)   # Перемещаем его в нужные координаты
+
         cv2.imshow('Eye tracker', loader_img)
         cv2.waitKey(1)  # Нужно, чтобы окно обновилось
     
@@ -172,11 +183,17 @@ class EyeTracker:
         
         left_eye_landmarks = []
         right_eye_landmarks = []
+
+        # [FIX] Landmarks от FaceMesh нормализованы (0..1) относительно кадра камеры,
+        # а не canvas. Маппим в пиксели canvas через размеры камеры + смещение.
+        # Старый вариант: x = landmarks[idx].x * frame_w (frame_w = canvas width)
+        cw, ch = self.cam_frame_w, self.cam_frame_h
+        ox, oy = self.cam_offset_x, self.cam_offset_y
         
         # Извлекаем координаты левого глаза EAR
         for idx in self.left_eye_indices:
-            x = landmarks[idx].x * frame_w
-            y = landmarks[idx].y * frame_h
+            x = landmarks[idx].x * cw + ox
+            y = landmarks[idx].y * ch + oy
             if idx == 468:
                 cv2.circle(self.frame, (int(x), int(y)), 2, (0, 0, 255))
             else:
@@ -185,8 +202,8 @@ class EyeTracker:
 
         # Извлекаем координаты правого глаза EAR
         for idx in self.right_eye_indices:
-            x = landmarks[idx].x * frame_w
-            y = landmarks[idx].y * frame_h
+            x = landmarks[idx].x * cw + ox
+            y = landmarks[idx].y * ch + oy
             if idx == 473:
                 cv2.circle(self.frame, (int(x), int(y)), 2, (0, 0, 255))
             else:
@@ -195,9 +212,9 @@ class EyeTracker:
         
         # Рисуем кончик носа
         self.nose = landmarks[1]
-        cv2.circle(self.frame, (int(self.nose.x * frame_w), int(self.nose.y * frame_h)), 2, (0, 255, 255), 2)
+        cv2.circle(self.frame, (int(self.nose.x * cw + ox), int(self.nose.y * ch + oy)), 2, (0, 255, 255), 2)
         if self.picture_test:
-            cv2.circle(self.pic_frame, (int(self.nose.x * frame_w), int(self.nose.y * frame_h)), 2, (0, 255, 255), 2)
+            cv2.circle(self.pic_frame, (int(self.nose.x * cw + ox), int(self.nose.y * ch + oy)), 2, (0, 255, 255), 2)
 
         self.left_eye_center, self.right_eye_center = landmarks[468], landmarks[473]
 
@@ -233,8 +250,11 @@ class EyeTracker:
             if self.key == ord(' '):
                 self.right_bottom_corner_x, self.right_bottom_corner_y = self.calibrate_coords("Координаты глаз при калибровке по правому нижниму углу: ")
                 # Точка калибровки носа
-                self.nose_calib_mean_x = int(mean(self.nose_calib_x) * frame_w)
-                self.nose_calib_mean_y = int(mean(self.nose_calib_y) * frame_h)
+                # [FIX] Координаты носа в пространстве камеры → маппим в canvas
+                # self.nose_calib_mean_x = int(mean(self.nose_calib_x) * frame_w)
+                # self.nose_calib_mean_y = int(mean(self.nose_calib_y) * frame_h)
+                self.nose_calib_mean_x = int(mean(self.nose_calib_x) * self.cam_frame_w + self.cam_offset_x)
+                self.nose_calib_mean_y = int(mean(self.nose_calib_y) * self.cam_frame_h + self.cam_offset_y)
 
                 self.calibrated = True
         
@@ -721,30 +741,68 @@ class EyeTracker:
             _, self.frame = self.cam.read()                         # Получаем кадр с вебки
             frame_h, frame_w, _ = self.frame.shape
 
-            # Вычисляем новую ширину кадра, сохраняя соотношение сторон
-            new_frame_h = self.screen_h  # Высота кадра будет равна высоте изображения
-            aspect_ratio = frame_w / frame_h  # Соотношение сторон веб-камеры
-            new_frame_w = int(new_frame_h * aspect_ratio)  # Новая ширина кадра
+            # [СТАРЫЙ КОД — работал только для окон с соотношением >= камеры (16:9 и шире)]
+            # Масштабировал кадр по высоте окна, не проверяя, влезет ли он по ширине.
+            # Для портретных/узких окон new_frame_w >> screen_w, что вызывало ValueError.
+            # ---
+            # new_frame_h = self.screen_h
+            # aspect_ratio = frame_w / frame_h
+            # new_frame_w = int(new_frame_h * aspect_ratio)
+            # self.frame = cv2.flip(self.frame, 1)
+            # self.frame = cv2.resize(self.frame, (new_frame_w, new_frame_h))
+            # canvas = np.zeros((self.screen_h, self.screen_w, 3), dtype=np.uint8)
+            # x_offset = (self.screen_w - new_frame_w) // 2
+            # canvas[:, x_offset:x_offset+new_frame_w] = self.frame
+            # self.frame = canvas
+
+            # [НОВЫЙ КОД — вписывание кадра камеры в окно произвольных пропорций]
+            # Сравниваем соотношение сторон камеры и окна, чтобы определить,
+            # по какой оси масштабировать: если камера "шире" окна — масштабируем
+            # по ширине (чёрные полосы сверху/снизу), иначе — по высоте (полосы по бокам).
+            cam_aspect = frame_w / frame_h        # Соотношение сторон камеры (например 16:9 ≈ 1.78)
+            win_aspect = self.screen_w / self.screen_h  # Соотношение сторон окна
 
             self.frame = cv2.flip(self.frame, 1)                    # Отражаем кадр
 
-            # Масштабируем кадр с сохранением пропорций
-            self.frame = cv2.resize(self.frame, (new_frame_w, new_frame_h))
-            # Создаем черный фон (канвас) с размерами изображения
-            canvas = np.zeros((self.screen_h, self.screen_w, 3), dtype=np.uint8)
-
-            # Вычисляем координаты для центрирования по ширине
-            x_offset = (self.screen_w - new_frame_w) // 2
-
-            # Вставляем кадр с веб-камеры по центру (с чёрными полями, если нужно)
-            canvas[:, x_offset:x_offset+new_frame_w] = self.frame
+            if cam_aspect <= win_aspect:
+                # Камера уже или равна окну по пропорциям → масштабируем по высоте,
+                # чёрные полосы слева и справа (pillarbox)
+                new_frame_h = self.screen_h
+                new_frame_w = int(new_frame_h * cam_aspect)
+                self.frame = cv2.resize(self.frame, (new_frame_w, new_frame_h))
+                cam_resized = self.frame  # Сохраняем кадр камеры до размещения на canvas
+                canvas = np.zeros((self.screen_h, self.screen_w, 3), dtype=np.uint8)
+                x_offset = (self.screen_w - new_frame_w) // 2
+                y_offset = 0
+                canvas[:, x_offset:x_offset + new_frame_w] = self.frame
+            else:
+                # Камера шире окна по пропорциям → масштабируем по ширине,
+                # чёрные полосы сверху и снизу (letterbox)
+                new_frame_w = self.screen_w
+                new_frame_h = int(new_frame_w / cam_aspect)
+                self.frame = cv2.resize(self.frame, (new_frame_w, new_frame_h))
+                cam_resized = self.frame  # Сохраняем кадр камеры до размещения на canvas
+                canvas = np.zeros((self.screen_h, self.screen_w, 3), dtype=np.uint8)
+                x_offset = 0
+                y_offset = (self.screen_h - new_frame_h) // 2
+                canvas[y_offset:y_offset + new_frame_h, :] = self.frame
 
             self.frame = canvas
 
+            # [FIX] Параметры размещения камеры на canvas — для маппинга landmarks
+            self.cam_frame_w = new_frame_w
+            self.cam_frame_h = new_frame_h
+            self.cam_offset_x = x_offset
+            self.cam_offset_y = y_offset
+
             frame_h, frame_w, _ = self.frame.shape
 
+            # [FIX] FaceMesh обрабатывает кадр камеры (не canvas целиком), чтобы лицо
+            # занимало достаточную долю изображения для надёжного обнаружения.
+            # При экстремальных пропорциях окна лицо на canvas слишком мелкое для MediaPipe.
             # self.frame = cv2.resize(self.frame, (self.screen_w, self.screen_h))       # Ресайз под разрешение
-            rgb_frame = cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB)
+            # rgb_frame = cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB)  # старый вариант: canvas
+            rgb_frame = cv2.cvtColor(cam_resized, cv2.COLOR_BGR2RGB)
             output = self.face_mesh.process(rgb_frame)              # Получаем разметку лица
             landmark_points = output.multi_face_landmarks
             
