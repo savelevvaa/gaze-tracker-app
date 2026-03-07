@@ -22,7 +22,7 @@ Gaze Tracker App — это функциональный инструмент, �
 - ⚡ **Высокая производительность**
 
 ## 🛠 Установка
-1. Клонируйте репозиторий:
+1. Клонируйте репозиторий (на Windows желательно в корень диска (условно диска C:/)):
    ```sh
    git clone https://github.com/savelevvaa/gaze-tracker-app.git
    ```
@@ -89,6 +89,7 @@ pyinstaller --onefile --windowed \
 
 ## 📬 Контакты
 По вопросам пишите на [savelevvaa@mail.ru](mailto:savelevvaa@mail.ru) или создавайте issue.
+
 
 
 
