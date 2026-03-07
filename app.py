@@ -25,9 +25,11 @@ class EyeTrackerApp:
         self.root = root
 
         # Устанавливаем иконку в заголовке
-        self.root.iconbitmap("C:/trackerApp/icon.ico")  
-
-        self.icon_png_path = "C:/trackerApp/icon.png"
+        self.root.iconbitmap("assets/icon.ico")  
+        self.icon_png_path = "assets/icon.png"
+        
+        # self.root.iconbitmap("C:/trackerApp/icon.ico")  
+        # self.icon_png_path = "C:/trackerApp/icon.png"
         
         # Устанавливаем иконку для панели задач (формат .png)
         icon = Image.open(self.icon_png_path)  # Загружаем PNG-иконку
