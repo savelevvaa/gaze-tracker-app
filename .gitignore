@@ -1,0 +1,46 @@
+# Виртуальное окружение Python
+venv/
+env/
+.venv/
+
+# Системные файлы macOS
+.DS_Store
+**/.DS_Store
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Переменные окружения
+.env
+.env.*
+
+# Байт-код Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+
+# Логи и временные файлы
+logs/
+*.log
+tmp/
+*.tmp
+
+# Сборка
+build/
+dist/
+*.spec
+
+# Рабочие папки с результатами испытаний (генерируются в рантайме)
+tests/
+tracking/
+
+# Прочие рабочие артефакты
+old/
+save_fixed/
+image.png
+image.jpg
